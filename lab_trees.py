@@ -26,7 +26,7 @@ from sklearn.calibration import CalibrationDisplay
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (PrecisionRecallDisplay, average_precision_score,
-                             classification_report, recall_score)
+                            classification_report, recall_score)
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier, plot_tree
@@ -48,9 +48,17 @@ def load_and_split(filepath="data/telecom_churn.csv", random_state=42):
         Tuple (X_train, X_test, y_train, y_test) where X contains only
         NUMERIC_FEATURES and y is the `churned` column.
     """
-    # TODO: Load the CSV, select NUMERIC_FEATURES into X, use `churned` as y,
-    #       split with test_size=0.2 and stratify=y.
-    pass
+    df = pd.read_csv(filepath)
+
+    X = df[NUMERIC_FEATURES]
+    y = df["churned"]
+
+    return train_test_split(
+        X, y,
+        test_size=0.2,
+        stratify=y,
+        random_state=random_state
+    )
 
 
 def build_decision_tree(X_train, y_train, max_depth=5, random_state=42):
@@ -63,8 +71,12 @@ def build_decision_tree(X_train, y_train, max_depth=5, random_state=42):
     Returns:
         Fitted DecisionTreeClassifier.
     """
-    # TODO: Fit a DecisionTreeClassifier with the given max_depth and seed.
-    pass
+    model = DecisionTreeClassifier(
+        max_depth=max_depth,
+        random_state=random_state
+    )
+    model.fit(X_train, y_train)
+    return model
 
 
 def compute_ece(y_true, y_prob, n_bins=10):
@@ -85,10 +97,25 @@ def compute_ece(y_true, y_prob, n_bins=10):
     Returns:
         ECE as a float in [0, 1].
     """
-    # TODO: Sort indices by y_prob ascending; use np.array_split to make
-    #       n_bins equal-size bins; for each bin compute
-    #       (bin_size / total) * abs(mean_prob - fraction_positive); sum.
-    pass
+    order = np.argsort(y_prob)
+    y_true = np.array(y_true)[order]
+    y_prob = np.array(y_prob)[order]
+
+    bins = np.array_split(np.arange(len(y_prob)), n_bins)
+
+    ece = 0.0
+    n = len(y_prob)
+
+    for b in bins:
+        if len(b) == 0:
+            continue
+
+        avg_prob = np.mean(y_prob[b])
+        avg_true = np.mean(y_true[b])
+
+        ece += (len(b) / n) * abs(avg_prob - avg_true)
+
+    return ece
 
 
 def compare_dt_calibration(X_train, X_test, y_train, y_test):
@@ -101,10 +128,16 @@ def compare_dt_calibration(X_train, X_test, y_train, y_test):
     Returns:
         Dict with keys 'ece_unbounded' and 'ece_depth_5' (floats in [0, 1]).
     """
-    # TODO: Fit a DecisionTreeClassifier with max_depth=None; compute ECE on
-    #       its test-set predict_proba. Fit another with max_depth=5; same.
-    #       Return both as a dict.
-    pass
+    dt_unbounded = build_decision_tree(X_train, y_train, max_depth=None)
+    dt_depth5 = build_decision_tree(X_train, y_train, max_depth=5)
+
+    prob_unbounded = dt_unbounded.predict_proba(X_test)[:, 1]
+    prob_depth5 = dt_depth5.predict_proba(X_test)[:, 1]
+
+    return {
+        "ece_unbounded": compute_ece(y_test.values, prob_unbounded),
+        "ece_depth_5": compute_ece(y_test.values, prob_depth5)
+    }
 
 
 def build_random_forest(X_train, y_train, n_estimators=100, max_depth=10,
@@ -119,15 +152,25 @@ def build_random_forest(X_train, y_train, n_estimators=100, max_depth=10,
     Returns:
         Fitted RandomForestClassifier.
     """
-    # TODO: Fit a RandomForestClassifier with the given parameters.
-    pass
+    model = RandomForestClassifier(
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        class_weight=class_weight,
+        random_state=random_state
+    )
+    model.fit(X_train, y_train)
+    return model
 
 
 def get_feature_importances(model, feature_names):
     """Return a dict of feature_name -> importance, sorted descending."""
-    # TODO: Zip feature_names with model.feature_importances_, sort by
-    #       importance descending, return as a regular dict.
-    pass
+    importances = model.feature_importances_
+
+    pairs = list(zip(feature_names, importances))
+    pairs.sort(key=lambda x: x[1], reverse=True)
+
+    return dict(pairs)
+
 
 
 def evaluate_recall_at_threshold(model, X_test, y_test, threshold=0.5):
@@ -140,9 +183,10 @@ def evaluate_recall_at_threshold(model, X_test, y_test, threshold=0.5):
     Returns:
         Recall as a float in [0, 1].
     """
-    # TODO: Get predict_proba(X_test)[:, 1], threshold it, compute
-    #       recall_score(y_test, y_pred, zero_division=0).
-    pass
+    probs = model.predict_proba(X_test)[:, 1]
+    preds = (probs >= threshold).astype(int)
+
+    return recall_score(y_test, preds, zero_division=0)
 
 
 def compute_pr_auc(model, X_test, y_test):
@@ -157,8 +201,8 @@ def compute_pr_auc(model, X_test, y_test):
     Returns:
         Float in [0, 1].
     """
-    # TODO: Get predict_proba(X_test)[:, 1] and call average_precision_score.
-    pass
+    probs = model.predict_proba(X_test)[:, 1]
+    return average_precision_score(y_test, probs)
 
 
 def plot_pr_curves(rf_default, rf_balanced, X_test, y_test, output_path):
@@ -167,17 +211,28 @@ def plot_pr_curves(rf_default, rf_balanced, X_test, y_test, output_path):
     Args:
         output_path: Destination path (e.g., 'results/pr_curves.png').
     """
-    # TODO: Create a matplotlib figure. Use PrecisionRecallDisplay.from_estimator
-    #       for each model on the same axes. Title the plot. Save to
-    #       output_path with plt.savefig. Close the figure.
-    pass
+    plt.figure()
+
+    ax = plt.gca()
+    PrecisionRecallDisplay.from_estimator(rf_default, X_test, y_test, ax=ax)
+    PrecisionRecallDisplay.from_estimator(rf_balanced, X_test, y_test, ax=ax)
+
+    plt.title("Precision-Recall Curves (RF Default vs Balanced)")
+    plt.savefig(output_path)
+    plt.close()
 
 
 def plot_calibration_curves(rf_default, rf_balanced, X_test, y_test, output_path):
     """Plot calibration curves for both RF models and save as PNG."""
-    # TODO: Create a figure. Use CalibrationDisplay.from_estimator for each
-    #       model on the same axes. Save to output_path. Close the figure.
-    pass
+    plt.figure()
+
+    ax = plt.gca()
+    CalibrationDisplay.from_estimator(rf_default, X_test, y_test, n_bins=10, ax=ax)
+    CalibrationDisplay.from_estimator(rf_balanced, X_test, y_test, n_bins=10, ax=ax)
+
+    plt.title("Calibration Curves (RF Default vs Balanced)")
+    plt.savefig(output_path)
+    plt.close()
 
 
 def build_logistic_regression(X_train_scaled, y_train, random_state=42):
@@ -191,13 +246,12 @@ def build_logistic_regression(X_train_scaled, y_train, random_state=42):
     Returns:
         Fitted LogisticRegression(max_iter=1000).
     """
-    # TODO: Fit a LogisticRegression(max_iter=1000, random_state=random_state).
-    pass
+    model = LogisticRegression(max_iter=1000, random_state=random_state)
+    model.fit(X_train_scaled, y_train)
+    return model
 
 
-def find_tree_vs_linear_disagreement(rf_model, lr_model, X_test_raw,
-                                     X_test_scaled, y_test, feature_names,
-                                     min_diff=0.15):
+def find_tree_vs_linear_disagreement(rf_model, lr_model, X_test_raw,X_test_scaled, y_test, feature_names,min_diff=0.15):
     """Find ONE test sample where RF and LR predicted probabilities differ most.
 
     The tree-vs-linear capability demonstration. The random forest can
@@ -218,18 +272,31 @@ def find_tree_vs_linear_disagreement(rf_model, lr_model, X_test_raw,
 
     Returns:
         Dict with keys:
-          - sample_idx (int): test-set row index of the selected sample
-          - feature_values (dict): {name: value} for the sample's features
-          - rf_proba (float): RF's predicted P(churn=1)
-          - lr_proba (float): LR's predicted P(churn=1)
-          - prob_diff (float): |rf_proba - lr_proba|
-          - true_label (int): 0 or 1
+        - sample_idx (int): test-set row index of the selected sample
+        - feature_values (dict): {name: value} for the sample's features
+        - rf_proba (float): RF's predicted P(churn=1)
+        - lr_proba (float): LR's predicted P(churn=1)
+        - prob_diff (float): |rf_proba - lr_proba|
+        - true_label (int): 0 or 1
     """
-    # TODO: Compute predict_proba(:, 1) for both models on their respective
-    #       X_test inputs. Take absolute difference. Find the sample index
-    #       with the MAXIMUM difference (must be >= min_diff). Return the
-    #       dict with all six fields populated.
-    pass
+    rf_probs = rf_model.predict_proba(X_test_raw)[:, 1]
+    lr_probs = lr_model.predict_proba(X_test_scaled)[:, 1]
+
+    diffs = np.abs(rf_probs - lr_probs)
+
+    idx = np.argmax(diffs)
+
+    if diffs[idx] < min_diff:
+        return None
+
+    return {
+        "sample_idx": int(idx),
+        "feature_values": dict(zip(feature_names, X_test_raw.iloc[idx])),
+        "rf_proba": float(rf_probs[idx]),
+        "lr_proba": float(lr_probs[idx]),
+        "prob_diff": float(diffs[idx]),
+        "true_label": int(y_test.iloc[idx])
+    }
 
 
 def main():
@@ -251,8 +318,7 @@ def main():
         print(classification_report(y_test, dt.predict(X_test), zero_division=0))
         # Plot tree (first 3 levels)
         plt.figure(figsize=(14, 8))
-        plot_tree(dt, feature_names=NUMERIC_FEATURES, max_depth=3,
-                  filled=True, fontsize=8)
+        plot_tree(dt, feature_names=NUMERIC_FEATURES, max_depth=3,filled=True, fontsize=8)
         plt.savefig("results/decision_tree.png", dpi=100, bbox_inches="tight")
         plt.close()
 
@@ -286,7 +352,7 @@ def main():
         print(f"  RF default:  {auc_def:.3f}")
         print(f"  RF balanced: {auc_bal:.3f}")
         print("Note: class_weight='balanced' shifts the operating point at a fixed "
-              "threshold; it does not improve the underlying ranking (PR-AUC).")
+            "threshold; it does not improve the underlying ranking (PR-AUC).")
 
         # Task 5: PR curves + calibration curves
         plot_pr_curves(rf, rf_bal, X_test, y_test, "results/pr_curves.png")
